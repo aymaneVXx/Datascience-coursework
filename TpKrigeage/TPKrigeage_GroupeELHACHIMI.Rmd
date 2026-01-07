@@ -1,0 +1,652 @@
+---
+title: "TP3 Krigeage - Challenge 2024-2025"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#1. EL HACHIMI Mohamed Aymane 
+#2. Yassine BERRADA EL GHAMMAZ
+#3. Charaf Eddine El KIHAL
+```
+
+Dans ce Tp, nous explorons diffèrentes méthodes de Krigeage en utilisant des techniques de validations croisées pour éviter l'overfitting afin de séléctionner le meilleur modèle et paramètres possibles.
+
+# Prédiction:
+
+# 1. Import des données et division en test et train 
+
+Premièrement, on divise les données en data train et test. Notre base de données contient 700 observations avec 7 variables.
+
+```{r}
+data_observations <- read.csv("defi_observations.csv")
+X <- data_observations[, grepl("^X", colnames(data_observations))]  
+Y <- data_observations$Y
+set.seed(123)
+
+train_index <- sample(
+  seq_len(nrow(data_observations)),    
+  size = 0.8 * nrow(data_observations) 
+)
+
+train_data <- data_observations[train_index, ]
+test_data  <- data_observations[-train_index, ]
+
+X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+Y_train <- train_data$Y
+
+X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+Y_test <- test_data$Y
+
+mean_Y <- mean(train_data$Y)
+
+rmse <- sqrt(mean((test_data$Y - mean_Y)^2))
+
+cat("RMSE (prédiction basée sur la moyenne) :", rmse, "\n")
+
+
+```
+# 2. Prédiction avec Krigeage simple:
+```{r}
+library(DiceKriging)
+library(ggplot2)
+
+model <- km(
+  formula = ~1,               
+  design = X_train,           
+  response = Y_train,         
+  covtype = "matern5_2"       
+)
+
+predictions <- predict(model, newdata = X_test, type = "SK")  
+
+predicted <- predictions$mean
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+# Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+
+```
+Dans la suite, on fait une validation croisée pour fixer le paramètre theta optimal du kernel choisi soit matern5_2 puisque on a varié les kernels et on a trouvé qu'il donne le meilleur RMSE.
+
+```{r}
+
+k_folds <- 3  
+folds <- sample(rep(1:k_folds, length.out = nrow(data_observations)))
+
+theta_values <- c(0.01,0.05,0.1,1,10)
+
+# Fonction pour entraîner et tester un modèle sur un fold donné
+compute_fold_rmse <- function(train_data, test_data, theta) {
+  X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_train <- train_data$Y
+  
+  X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_test <- test_data$Y
+  
+  
+  model <- km(
+    formula = ~1,
+    design = X_train,
+    response = Y_train,
+    covtype = "matern5_2",
+    coef.cov = theta  
+  )
+  
+  predictions <- predict(model, newdata = X_test, type = "UK")
+  
+  predicted <- predictions$mean
+  rmse <- sqrt(mean((Y_test - predicted)^2))
+  
+  return(rmse)
+}
+
+# Fonction pour effectuer la validation croisée pour un theta donné
+cross_validate <- function(theta) {
+  rmse_folds <- numeric(k_folds)
+  
+  for (fold in 1:k_folds) {
+    train_data <- data_observations[folds != fold, ]
+    test_data <- data_observations[folds == fold, ]
+    rmse_folds[fold] <- compute_fold_rmse(train_data, test_data, theta)
+  }
+  
+  return(mean(rmse_folds))
+}
+
+# Validation croisée sur toute la gamme de theta
+rmse_results <- sapply(theta_values, cross_validate)
+
+optimal_theta <- theta_values[which.min(rmse_results)]
+optimal_rmse <- min(rmse_results)
+
+cat("Theta optimal :", optimal_theta, "\n")
+cat("RMSE minimal :", optimal_rmse, "\n")
+
+# Graphique des RMSE en fonction de theta
+plot(theta_values, rmse_results, type = "b", pch = 16, col = "blue",
+     xlab = "Theta (échelle du kernel)", ylab = "RMSE moyen",
+     main = "Optimisation de Theta (Validation croisée )")
+abline(v = optimal_theta, col = "red", lty = 2)
+```
+# 3. Prédiction avec un Krigeage ordinaire:
+
+```{r}
+library(DiceKriging)
+library(ggplot2)
+
+model <- km(
+  formula = ~1,               
+  design = X_train,           
+  response = Y_train,         
+  covtype = "matern5_2"       
+)
+
+predictions <- predict(model, newdata = X_test, type = "UK")  
+
+predicted <- predictions$mean
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+# Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+
+```
+On va utiliser dans la suite une estimation moyenne de RMSE sur 3 folds pour mesurer la robustesse du modèle vis-à-vis de l'overfitting sans varier les hyperparamètres mis en jeu vu que ,dans la librairie DiceKriging, il y'a une bonne estimation de ces paramètres par MLE.
+
+```{r}
+k_folds <- 3
+folds <- sample(rep(1:k_folds, length.out = nrow(data_observations)))
+
+# Fonction pour calculer le RMSE sur un fold donné
+compute_fold_rmse <- function(train_data, test_data) {
+  
+  X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_train <- train_data$Y
+  
+  X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_test <- test_data$Y
+  
+  model <- km(
+    formula = ~1,              
+    design = X_train,          
+    response = Y_train,        
+    covtype = "matern5_2"      
+  )
+  
+  predictions <- predict(model, newdata = X_test, type = "UK")
+  predicted <- predictions$mean
+  
+  rmse <- sqrt(mean((Y_test - predicted)^2))
+  
+  return(rmse)
+}
+
+rmse_folds <- numeric(k_folds)
+
+for (fold in 1:k_folds) {
+  train_data <- data_observations[folds != fold, ]
+  test_data <- data_observations[folds == fold, ]
+  rmse_folds[fold] <- compute_fold_rmse(train_data, test_data)
+}
+
+mean_rmse <- mean(rmse_folds)
+cat("RMSE moyen :", mean_rmse, "\n")
+
+# Visualisation des RMSE par fold
+barplot(rmse_folds,
+        names.arg = 1:k_folds,
+        main = "RMSE par fold (Validation croisée )",
+        xlab = "Fold",
+        ylab = "RMSE",
+        col = "lightblue",
+        border = "blue")
+```
+# 4. Prédiction par Krigeage universel:
+```{r}
+# Création de la formule avec interactions d'ordre 2
+formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+model <- km(
+    formula = formula,         
+    design = X_train,          
+    response = Y_train,        
+    covtype = "matern5_2"      
+  )
+  
+predictions <- predict(model, newdata = X_test, type = "UK")
+predicted <- predictions$mean
+  
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+  
+  # Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+
+```
+Nous avons inclut dans la tendance du GP les effets des facteurs principaux (X1,...,X6) et aussi des interactions doubles résultantes. Effectuons une validation croisées de nouveau.
+
+```{r}
+k_folds <- 3
+folds <- sample(rep(1:k_folds, length.out = nrow(data_observations)))
+
+# Fonction pour calculer le RMSE sur un fold donné
+compute_fold_rmse <- function(train_data, test_data) {
+  X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_train <- train_data$Y
+  
+  X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_test <- test_data$Y
+  
+  formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+  model <- km(
+    formula = formula,        
+    design = X_train,          
+    response = Y_train,        
+    covtype = "matern5_2"      
+  )
+  
+  predictions <- predict(model, newdata = X_test, type = "UK")
+  predicted <- predictions$mean
+  
+  rmse <- sqrt(mean((Y_test - predicted)^2))
+  
+  return(rmse)
+}
+
+rmse_folds <- numeric(k_folds)
+
+for (fold in 1:k_folds) {
+  train_data <- data_observations[folds != fold, ]
+  test_data <- data_observations[folds == fold, ]
+  rmse_folds[fold] <- compute_fold_rmse(train_data, test_data)
+}
+
+mean_rmse <- mean(rmse_folds)
+cat("RMSE moyen (Krigeage Universel avec interactions d'ordre 2) :", mean_rmse, "\n")
+
+# Visualisation des RMSE par fold
+barplot(rmse_folds,
+        names.arg = 1:k_folds,
+        main = "RMSE par fold (Validation croisée - Krigeage Universel avec interactions)",
+        xlab = "Fold",
+        ylab = "RMSE",
+        col = "lightblue",
+        border = "blue")
+```
+Nous remarquons une petite amélioration en utilisant le Krigeage universel qui considère une tendance générale du processus. Néaumoins, ce gain ne peut etre guère qualifié comme significatif. Por cela, on va explorer d'autres méthodes visant à augmenter la goodness of fit à travers des techniques comme variogramme, LOO...
+
+# 5. Prédiction avec Krigeage universel à l'aide du variogramme:
+```{r}
+formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+model <- km(
+    formula = formula,         
+    design = X_train,          
+    response = Y_train,
+    optim.method = "BFGS",  # Méthode d'optimisation basée sur le variogramme         
+    nugget.estim = TRUE )
+  
+predictions <- predict(model, newdata = X_test, type = "UK")
+predicted <- predictions$mean
+  
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+ # Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+
+```
+On a ajouté aussi l'estimation d'un bruit éventuel ou l'effet nugget (nugget.estim = TRUE) et on a pas spécifié la nature du Kernel vu que le variogramme permet cette approximation. On effectue à nouveau la validationn croisée, et on trouve:
+
+```{r}
+k_folds <- 3
+folds <- sample(rep(1:k_folds, length.out = nrow(data_observations)))
+
+# Fonction pour calculer le RMSE sur un fold donné
+compute_fold_rmse <- function(train_data, test_data) {
+  X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_train <- train_data$Y
+  
+  X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_test <- test_data$Y
+  
+  formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+  model <- km(
+    formula = formula,        
+    design = X_train,          
+    response = Y_train,        
+    optim.method = "BFGS",           
+    nugget.estim = TRUE       
+  )
+  
+  predictions <- predict(model, newdata = X_test, type = "UK")
+  predicted <- predictions$mean
+  
+  rmse <- sqrt(mean((Y_test - predicted)^2))
+  
+  return(rmse)
+}
+
+rmse_folds <- numeric(k_folds)
+
+for (fold in 1:k_folds) {
+  train_data <- data_observations[folds != fold, ]
+  test_data <- data_observations[folds == fold, ]
+  rmse_folds[fold] <- compute_fold_rmse(train_data, test_data)
+}
+
+mean_rmse <- mean(rmse_folds)
+cat("RMSE moyen :", mean_rmse, "\n")
+
+barplot(rmse_folds,
+        names.arg = 1:k_folds,
+        main = "RMSE par fold (Validation croisée )",
+        xlab = "Fold",
+        ylab = "RMSE",
+        col = "lightblue",
+        border = "blue")
+```
+# 6. Prédiction avec Krigeage universel à l'aide de LOO:
+```{r}
+formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+model <- km(
+    formula = formula,         
+    design = X_train,          
+    response = Y_train,
+    covtype = "matern5_2",
+    estim.method = "LOO" )
+  
+predictions <- predict(model, newdata = X_test, type = "UK")
+predicted <- predictions$mean
+  
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+ # Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+```
+Avec validation croisée:
+
+```{r}
+k_folds <- 3
+folds <- sample(rep(1:k_folds, length.out = nrow(data_observations)))
+
+compute_fold_rmse <- function(train_data, test_data) {
+  X_train <- train_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_train <- train_data$Y
+  
+  X_test <- test_data[, c("X1", "X2", "X3", "X4", "X5", "X6")]
+  Y_test <- test_data$Y
+  
+  formula <- as.formula(
+    paste("Y ~ (", paste(colnames(X_train), collapse = " + "), ")^2")
+  )
+  
+  model <- km(
+    formula = formula,        
+    design = X_train,          
+    response = Y_train,        
+    covtype = "matern5_2",
+    estim.method = "LOO"          
+  )
+  
+  predictions <- predict(model, newdata = X_test, type = "UK")
+  predicted <- predictions$mean
+  
+  rmse <- sqrt(mean((Y_test - predicted)^2))
+  
+  return(rmse)
+}
+
+rmse_folds <- numeric(k_folds)
+
+for (fold in 1:k_folds) {
+  train_data <- data_observations[folds != fold, ]
+  test_data <- data_observations[folds == fold, ]
+  rmse_folds[fold] <- compute_fold_rmse(train_data, test_data)
+}
+
+mean_rmse <- mean(rmse_folds)
+cat("RMSE moyen :", mean_rmse, "\n")
+
+barplot(rmse_folds,
+        names.arg = 1:k_folds,
+        main = "RMSE par fold (Validation croisée )",
+        xlab = "Fold",
+        ylab = "RMSE",
+        col = "lightblue",
+        border = "blue")
+```
+Finalement, on conclut que ces différents genres de krigeage donnent des performences à peu près similaire avec une petite amélioration dans le Krigeage universel (doté d'un intercation d'ordre 2) combiné avec une optimisation des hyperparamètres basée sur la technique Leave-one-out. Dans ce qui suit, nous allons procéder par une régression linéaire pour voir les facteurs influents et les considérer dans le Krigeage universel avec LOO et voir si ca donne une amélioration.
+
+# 7. Régression linéaire:
+On effectue de plus une cv sur 3 folds comme précedemment.
+
+```{r}
+library(caret)
+# Validation croisée automatique avec la librairie Caret.
+train_control <- trainControl(method = "cv",
+                              number = 5)
+formula <- as.formula(
+  paste("Y ~ (", paste(colnames(data_observations)[1:6], collapse = " + "), ")^2 + I(X1^2) + I(X2^2) + I(X3^2) + I(X4^2) + I(X5^2) + I(X6^2)")
+)
+
+lm_model <- lm(formula, data = data_observations, trControl = train_control)
+summary(lm_model)
+```
+On observe que les facteurs hautement significatifs sont: X2,X3,X2:X3,X3:X4,X2:X4,X3^2,X4^2. et on va l'utiliser uniquement dans notre modèle final. On va voir de nouveau qu'il y a une amélioration mais pas très signifiacative. 
+
+```{r}
+formula <- as.formula(
+  paste("Y ~", 
+        paste(c(
+          paste(colnames(X_train)[!colnames(X_train) %in% c("X1", "X4", "X5", "X6")], collapse = " + "), 
+          "X2:X3", 
+          "X2:X4", 
+          "X3:X4", 
+          "I(X3^2)", 
+          "I(X4^2)"), 
+          collapse = " + "))
+)
+  
+model <- km(
+    formula = formula,         
+    design = X_train,          
+    response = Y_train,
+    covtype = "matern5_2",
+    estim.method = "LOO" )
+  
+predictions <- predict(model, newdata = X_test, type = "UK")
+predicted <- predictions$mean
+  
+rmse <- sqrt(mean((Y_test - predicted)^2))
+cat("RMSE :", rmse, "\n")
+
+ # Graphique : Valeurs prédites vs. Valeurs réelles
+ggplot(data = NULL, aes(x = Y_test, y = predicted)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "red") +
+  labs(
+    title = "Valeurs prédites vs. Valeurs réelles",
+    x = "Valeurs réelles (Y_test)",
+    y = "Valeurs prédites"
+  ) +
+  theme_minimal()
+
+# Graphique : Résidus (Y_test - Y_pred)
+residuals <- Y_test - predicted
+ggplot(data = NULL, aes(x = Y_test, y = residuals)) +
+  geom_point(color = "purple", alpha = 0.6) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Graphique des résidus",
+    x = "Valeurs réelles (Y_test)",
+    y = "Résidus (Y_test - Y_pred)"
+  ) +
+  theme_minimal()
+```
+```{r}
+Apredire <- read.csv("defi_apredire.csv", header = TRUE)
+
+formula <- as.formula(
+  paste("Y ~", 
+        paste(c(
+          paste(colnames(X)[!colnames(X) %in% c("X1", "X4", "X5", "X6")], collapse = " + "),
+          "X2:X3", 
+          "X2:X4", 
+          "X3:X4", 
+          "I(X3^2)", 
+          "I(X4^2)"), 
+          collapse = " + "))
+)
+
+# Ajuster le modèle final
+model_final <- km(
+  formula = formula,         
+  design = X,          
+  response = Y,
+  covtype = "matern5_2",
+  estim.method = "LOO" 
+)
+
+# Générer les prédictions sur les nouvelles données
+predictions_final <- predict(model_final, newdata = Apredire, type = "UK")
+
+# Ajouter les prédictions au tableau
+Apredire$Y <- predictions_final$mean
+
+# Exporter le fichier 
+MonFichierSoumis <- cbind(Apredire)
+NomDuFichier <- "DefiGroupeELHACHIMI.csv"  
+write.csv(MonFichierSoumis, NomDuFichier, row.names = FALSE)
+
+# Vérifications:
+LectureDeMonFichier <- read.csv(NomDuFichier, header = TRUE)
+message(nrow(LectureDeMonFichier) == 100, ": bon nombre de lignes")
+message(ncol(LectureDeMonFichier) == 7, ": bon nombre de colonnes")
+message(all(colnames(LectureDeMonFichier) == c("X1", "X2", "X3", "X4", "X5", "X6", "Y")), ": les colonnes sont bien nommées")
+
+cat("Fichier soumis avec succès :", NomDuFichier, "\n")
+```
+

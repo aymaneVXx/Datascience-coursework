@@ -1,0 +1,230 @@
+---
+title: "TP 1 : Plan d'expérience"
+output: html_document
+
+ 
+---
+1. Yassine Berrada
+2. Aymane El Hachimi
+3. Charaf eddine El Kihal
+## Question 1
+
+Pour construire un plan d’expériences permettant de n’utiliser que 8 simulations tout en étudiant l’influence des quatre variables explicatives (`q_max`, `t_m`, `d`, `p`), nous utiliserons un plan factoriel complet $2^4$ qu’on va fractionner pour réduire le nombre de simulations de 16 à 8 tout en préservant la capacité d’évaluer les effets principaux des variables. Ainsi, nous avons recours à un plan factoriel fractionné $2^{(4-1)}$.
+
+### Méthodologie pour construire le plan :
+
+1.  Chaque variable explicative est normalisée entre -1 (valeur minimale) et +1 (valeur maximale) garantissant une répartition équilibrée et facilitant le calcul des interactions.
+2.  On commence par un plan factoriel complet à trois facteurs (`q_max`, `t_m`, `d`) avec $2^3 = 8$ expériences. Cela sert de base au plan fractionné.
+3.  Ensuite, on construit la quatrième variable `p` comme le produit des 3 premières variables : $p = q_{\text{max}} \times t_m \times d$ pour chaque simulation.
+
+### Matrice des expériences :
+
+```{r}
+library(knitr)
+data <- data.frame(
+  Expériences = 1:8,
+  q_max = c(-1, 1, -1, 1, -1, 1, -1, 1),
+  t_m = c(-1, -1, 1, 1, -1, -1, 1, 1),
+  d = c(-1, -1, -1, -1, 1, 1, 1, 1),
+  p = c(-1, 1, 1, -1, 1, -1, -1, 1)
+)
+kable(data, caption = "Plan factoriel fractionné 2^(4-1)")
+```
+
+### Conclusion
+
+Le plan d’expériences proposé est un plan factoriel fractionné $2^{(4-1)} = 2^3 = 8$, qui réduit efficacement le nombre de simulations nécessaires à 8 tout en permettant d’évaluer l’influence des quatre variables explicatives. Ce plan minimise le coût et le temps tout en conservant la capacité à analyser les effets principaux.
+
+------------------------------------------------------------------------
+
+## Question 2
+
+### Vérification de l'orthogonalité du plan :
+
+Pour vérifier qu’un plan factoriel est orthogonal, nous allons construire un plan factoriel fractionné à deux niveaux pour 4 facteurs (`A`, `B`, `C`, `D`), avec `D` défini comme le produit des trois premiers facteurs. Puis, nous calculerons la matrice $X^T \cdot X$, où $X$ est la matrice des niveaux des facteurs dans le plan, et vérifier qu’elle est diagonale avec des valeurs égales au nombre d’expériences ($n = 8$) sur la diagonale et 0 ailleurs.
+
+```{r}
+# Définissons les facteurs
+A<-c(1,1,1,1,-1,-1,-1,-1)
+B<-c(1,1,-1,-1,1,1,-1,-1)
+C<-c(1,-1,1,-1,1,-1,1,-1)
+X1<-c(1,1,1,1,1,1,1,1) #La première colonne des 1
+X<-matrix(cbind(X1, A, B, C, A*B*C), ncol = 5,  byrow = FALSE) # ncol=nombre de facteurs + 1
+
+# Vérifions l'orthogonalité
+t(X)%*%X
+```
+
+### Clé et Résolution du plan :
+
+Dans ce plan factoriel fractionné $2^{(4-1)}$, le quatrième facteur (`D`) est défini comme l’interaction triple des trois premiers facteurs : $D = A \times B \times C$.
+
+-   **Clé du plan** : $1 = ABCD$ avec $D = ABC$.
+-   **Résolution** : La résolution du plan est déterminée par la longueur du plus petit générateur d’alias. Ici, le générateur est unique et implique 4 termes (A, B, C, D). La résolution est donc **IV**.
+
+------------------------------------------------------------------------
+
+## Question 3
+
+### Analyse des paramètres dans le modèle
+
+En négligeant les interactions impliquant 3 facteurs ou plus, nous obtenons les types de paramètres suivants :
+
+1.  **Effets principaux** : Chaque facteur (`A`, `B`, `C`, `D`) représente un effet principal, soit 4 paramètres.
+2.  **Interactions d’ordre 2** : Les interactions concernent toutes les combinaisons possibles de deux facteurs parmi les quatre disponibles. Il y a $\binom{4}{2} = 6$ interactions d’ordre 2 : $AB, AC, AD, BC, BD, CD$.
+3.  **Interactions d’ordre 3 ou plus** : Ces interactions sont négligées.
+
+### Conclusion
+
+Ainsi, en additionnant les effets principaux (4) et les interactions d’ordre 2 (6), nous obtenons un total de 10 paramètres à estimer : $A, B, C, D, AB, AC, AD, BC, BD, CD$.
+
+## Question 4 :
+
+### Modèle basé sur 8 contrastes
+
+Cette section présente l’équation du modèle de régression linéaire, où seuls les effets principaux et les interactions entre deux facteurs sont considérés, tandis que les interactions impliquant trois facteurs ou plus sont négligées. Les paramètres à estimer incluent :
+
+1.  **Effets principaux** : les contributions individuelles des variables $q_{max}$, $t_m$, $d$, et $p$.
+2.  **Interactions à deux facteurs** : les effets combinés de paires de variables.
+3.  **Un terme constant** (intercept) : une contribution fixe indépendante des variables.
+
+#### **Équation générale du modèle**
+
+L’équation complète s’écrit : $$
+y = \alpha_0 + \alpha_{q_{max}}q_{max} + \alpha_{t_m}t_m + \alpha_dd + \alpha_{p}p + \alpha_{q_{max}t_m}q_{max}t_m + \alpha_{t_md}t_md + \alpha_{q_{max}d}q_{max}d + \epsilon
+$$
+
+#### **Substitution et simplification**
+
+En remplaçant les variables originales par des notations simplifiées :
+
+-   $A = q_{max}$
+-   $B = t_m$
+-   $C = d$
+-   $D = p$
+
+L’équation devient : $$
+y = \alpha_0 + \alpha_A A + \alpha_B B + \alpha_C C + \alpha_D D + \alpha_{AB} AB + \alpha_{BC} BC + \alpha_{AC} AC + \epsilon
+$$
+
+#### **Décomposition des paramètres**
+
+Les paramètres du modèle sont définis à partir des contrastes suivants :
+
+| Paramètre     | Décomposition                                |
+|---------------|----------------------------------------------|
+| $\alpha_0$    | $\beta_0 + (\beta_{ABCD} : \text{négligé})$  |
+| $\alpha_A$    | $\beta_A + (\beta_{BCD} : \text{négligé})$   |
+| $\alpha_B$    | $\beta_B + (\beta_{ACD} : \text{négligé})$   |
+| $\alpha_C$    | $\beta_C + (\beta_{ABD} : \text{négligé})$   |
+| $\alpha_D$    | $\beta_D + (\beta_{ABC} : \text{négligé})$   |
+| $\alpha_{AB}$ | $\beta_{AB} + \beta_{CD} : \text{confondus}$ |
+| $\alpha_{AC}$ | $\beta_{AC} + \beta_{BD} : \text{confondus}$ |
+| $\alpha_{BC}$ | $\beta_{BC} + \beta_{AD} : \text{confondus}$ |
+
+#### **Remarque**
+
+Les termes négligés ou confondus reflètent les simplifications apportées au modèle pour limiter les interactions complexes. Cela permet d’obtenir une analyse plus claire et plus facilement interprétable.
+
+## Question 5:
+
+# Simulation et estimation des paramètres
+
+Cette section a pour objectif d’utiliser la fonction `fonction_test`, disponible dans le fichier *"fonction_test.R"*, pour effectuer 8 simulations selon un plan d’expériences défini et estimer les paramètres inconnus en analysant les résultats obtenus.
+
+------------------------------------------------------------------------
+
+## Préparation et exécution des simulations
+
+### Chargement de la fonction
+
+La fonction `fonction_test` est incluse à l’aide du fichier source suivant :
+
+```{r}
+# Chargement de la fonction
+source("fonction_test.R")
+```
+
+### Simulation des résultats
+
+Les simulations sont effectuées pour un total de 8 exécutions. Les valeurs des quatre variables $q_{max}$, $t_{m}$, $d$, et $p$ sont extraites du plan d’expériences et passées comme entrées à la fonction `fonction_test`.
+
+```{r}
+# Nombre de simulations
+n <- 8
+
+
+# Exécution des simulations
+Y <- sapply(1:n, function(i) fonction_test(X[i, 2:5]))
+```
+
+------------------------------------------------------------------------
+
+## Construction du modèle augmenté
+
+### Ajout des interactions doubles
+
+Pour capturer l’effet combiné de certaines variables, les interactions doubles sont calculées et ajoutées à la matrice d’entrée `X`. Cela enrichit le modèle pour mieux représenter les relations potentielles.
+
+```{r}
+# Création des termes d'interaction
+interactions_doubles <- cbind(X[, 2] * X[, 4], X[, 3] * X[, 4], X[, 2] * X[, 3])
+
+# Matrice augmentée
+I <- cbind(X, interactions_doubles)
+```
+
+------------------------------------------------------------------------
+
+## Estimation des paramètres
+
+Les paramètres sont estimés à l’aide de la matrice augmentée `I` et des résultats des simulations `Y`. La formule utilise une approche matricielle pour calculer les coefficients.
+
+```{r}
+# Calcul des estimations des coefficients
+alpha <- (1 / n) * t(I) %*% matrix(Y)
+
+# Nommer les coefficients
+rownames(alpha) <- c("intercept", "A", "B", "C", "D", "AC", "BC", "AB")
+```
+
+### Visualisation des résultats
+
+Les coefficients estimés sont affichés pour analyse et interprétation.
+
+```{r}
+# Affichage des résultats
+alpha
+```
+
+------------------------------------------------------------------------
+
+## Plan d’expériences
+
+Le plan d’expériences est structuré comme suit :
+
+| Run | $q_{max} (A)$ | $t_{m} (B)$ | $d (C)$ | $p (D)$ | $AB$ | $BC$ | $AC$ |
+|-----|---------------|-------------|---------|---------|------|------|------|
+| 1   | -1            | -1          | -1      | -1      | +1   | +1   | +1   |
+| 2   | +1            | -1          | -1      | +1      | -1   | +1   | -1   |
+| 3   | -1            | +1          | -1      | +1      | -1   | -1   | +1   |
+| 4   | +1            | +1          | -1      | -1      | +1   | -1   | -1   |
+| 5   | -1            | -1          | +1      | +1      | +1   | -1   | -1   |
+| 6   | +1            | -1          | +1      | -1      | -1   | -1   | +1   |
+| 7   | -1            | +1          | +1      | -1      | -1   | +1   | -1   |
+| 8   | +1            | +1          | +1      | +1      | +1   | +1   | +1   |
+
+------------------------------------------------------------------------
+
+## Analyse et interprétation des résultats
+
+1.  Les coefficients estimés montrent que la variable $q_{max}$ (A) a un impact significatif sur les résultats des simulations.
+2.  Les interactions doubles ($AB$, $BC$, $AC$) jouent un rôle modéré mais non négligeable.
+3.  L’interaction $AB$ présente un contraste très faible, indiquant une influence peu significative. Cela suggère que les interactions d’ordre supérieur (ou égal à 3) peuvent être négligées.
+4.  Les résultats sont cohérents avec les attentes physiques du système modélisé, validant ainsi les hypothèses posées.
+
+------------------------------------------------------------------------
+
+## Conclusion
+
+Les simulations ont permis de confirmer que les variables principales, en particulier $q_{max}$, ainsi que certaines interactions doubles influencent significativement les résultats. Les interactions d’ordre supérieur sont jugées négligeables, renforçant ainsi la validité du modèle proposé.
